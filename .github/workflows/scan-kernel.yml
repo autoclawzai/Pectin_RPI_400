@@ -18,6 +18,10 @@ on:
         description: "Mac model used to pick the IPSW"
         required: false
         default: "Mac14,2"
+      target_device:
+        description: "Device(s) whose kernelcache to extract (space separated)"
+        required: false
+        default: "VirtualMac2,1"
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -39,17 +43,23 @@ jobs:
         run: |
           mkdir -p /tmp/kc && cd /tmp/kc
           set +e
-          if [ -n "${{ inputs.ipsw_url }}" ]; then
-            ipsw extract --kernel "${{ inputs.ipsw_url }}" -o /tmp/kc
-          else
-            ipsw download ipsw --macos --device "${{ inputs.device }}" --build "${{ inputs.build }}" --kernel -y -o /tmp/kc \
-              || ipsw download ipsw --macos --device "${{ inputs.device }}" --version "${{ inputs.version }}" --kernel -y -o /tmp/kc
+          ipsw extract --help | head -50
+          URL="${{ inputs.ipsw_url }}"
+          if [ -z "$URL" ]; then
+            ipsw download ipsw --macos --device "${{ inputs.device }}" --build "${{ inputs.build }}" --urls -y 2>&1 | tee /tmp/urls.txt
+            URL=$(grep -aoE 'https://[^ ]+\.ipsw' /tmp/urls.txt | head -1)
           fi
+          echo "IPSW URL: $URL"
+          for dev in ${{ inputs.target_device }}; do
+            ipsw extract --kernel --device "$dev" "$URL" -o /tmp/kc 2>&1 | tail -5
+            ipsw extract --kernel -d "$dev" "$URL" -o /tmp/kc 2>&1 | tail -5
+          done
           echo "--- result"; find /tmp/kc -type f -exec ls -l {} \;
       - name: Scan
         run: |
           set -e
-          KC=$(find /tmp/kc -type f -iname '*kernelcache*' ! -name '*.im4p' | head -1)
+          KC=$(find /tmp/kc -type f -iname '*kernelcache*vma2*' | head -1)
+          [ -n "$KC" ] || KC=$(find /tmp/kc -type f -iname '*kernelcache*' ! -name '*.im4p' | head -1)
           [ -n "$KC" ] || { echo "no kernelcache found"; exit 1; }
           echo "kernelcache: $KC"; file "$KC" || true
           python3 tools/scan_kernel.py "$KC" report.md
