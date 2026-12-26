@@ -32,6 +32,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           pip install numpy capstone
+          sudo apt-get install -y -qq llvm >/dev/null
+          echo "LLVM_MC=$(ls /usr/bin/llvm-mc* /usr/lib/llvm-*/bin/llvm-mc 2>/dev/null | head -1)" >> $GITHUB_ENV
           mkdir -p /tmp/ipsw && cd /tmp/ipsw
           gh release download -R blacktop/ipsw -p 'ipsw_*_linux_x86_64.tar.gz' --clobber
           tar xzf ipsw_*_linux_x86_64.tar.gz
@@ -63,5 +65,28 @@ jobs:
           echo "kernelcache: $KC"; file "$KC" || true
           python3 tools/scan_kernel.py "$KC" report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Translator unit tests (llvm-mc oracle)
+        run: python3 tests/test_a72_xlate.py
+      - name: Translate for A72 and re-audit (outputs stay in the runner)
+        run: |
+          set -e
+          KC=$(find /tmp/kc -type f -iname '*kernelcache*vma2*' -o -type f -iname '*kernelcache*VirtualMac*' | head -1)
+          python3 tools/a72_xlate.py "$KC" /tmp/kc_a72.img /tmp/a72_sites.bin | tee xlate.txt
+          export KC
+          python3 - <<'PY'
+          import struct, os
+          a = open(os.environ['KC'], 'rb').read(); b = open('/tmp/kc_a72.img', 'rb').read()
+          assert len(a) == len(b), 'size changed'
+          n = sum(1 for i in range(0, len(a), 4) if a[i:i+4] != b[i:i+4])
+          s = open('/tmp/a72_sites.bin', 'rb').read()
+          print('changed words:', n, 'sites in sidecar:', struct.unpack_from('<I', s, 4)[0])
+          PY
+          python3 tools/scan_kernel.py /tmp/kc_a72.img report-after.md > /dev/null
+          { echo '## After translation'; cat xlate.txt; sed -n '1,40p' report-after.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        with: { name: kernel-audit, path: report.md }
+        with:
+          name: kernel-audit
+          path: |
+            report.md
+            report-after.md
+            xlate.txt
