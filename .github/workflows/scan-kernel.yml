@@ -51,8 +51,7 @@ jobs:
           fi
           echo "IPSW URL: $URL"
           for dev in ${{ inputs.target_device }}; do
-            ipsw extract --kernel --device "$dev" "$URL" -o /tmp/kc 2>&1 | tail -5
-            ipsw extract --kernel -d "$dev" "$URL" -o /tmp/kc 2>&1 | tail -5
+            ipsw extract --remote --kernel --device "$dev" "$URL" -o /tmp/kc 2>&1 | tail -8
           done
           echo "--- result"; find /tmp/kc -type f -exec ls -l {} \;
       - name: Scan
