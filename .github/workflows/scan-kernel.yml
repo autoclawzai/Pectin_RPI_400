@@ -1,0 +1,58 @@
+name: scan-kernel
+on:
+  workflow_dispatch:
+    inputs:
+      ipsw_url:
+        description: "Direct URL of a macOS IPSW (leave empty to let ipsw find it)"
+        required: false
+        default: ""
+      version:
+        description: "macOS version"
+        required: false
+        default: "27.2.1"
+      build:
+        description: "macOS build"
+        required: false
+        default: "26B131"
+      device:
+        description: "Mac model used to pick the IPSW"
+        required: false
+        default: "Mac14,2"
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          pip install numpy capstone
+          mkdir -p /tmp/ipsw && cd /tmp/ipsw
+          gh release download -R blacktop/ipsw -p '*linux_x86_64.tar.gz' --clobber
+          tar xzf *.tar.gz
+          sudo install -m755 ipsw /usr/local/bin/ipsw
+          ipsw version
+          ipsw download --help | head -40
+          ipsw download ipsw --help | head -60 || true
+      - name: Fetch kernelcache only (partial zip, no full IPSW)
+        run: |
+          mkdir -p /tmp/kc && cd /tmp/kc
+          set +e
+          if [ -n "${{ inputs.ipsw_url }}" ]; then
+            ipsw extract --kernel "${{ inputs.ipsw_url }}" -o /tmp/kc
+          else
+            ipsw download ipsw --macos --device "${{ inputs.device }}" --build "${{ inputs.build }}" --kernel -y -o /tmp/kc \
+              || ipsw download ipsw --macos --device "${{ inputs.device }}" --version "${{ inputs.version }}" --kernel -y -o /tmp/kc
+          fi
+          echo "--- result"; find /tmp/kc -type f -exec ls -l {} \;
+      - name: Scan
+        run: |
+          set -e
+          KC=$(find /tmp/kc -type f -iname '*kernelcache*' ! -name '*.im4p' | head -1)
+          [ -n "$KC" ] || { echo "no kernelcache found"; exit 1; }
+          echo "kernelcache: $KC"; file "$KC" || true
+          python3 tools/scan_kernel.py "$KC" report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: kernel-audit, path: report.md }
