@@ -82,6 +82,7 @@ jobs:
           print('changed words:', n, 'sites in sidecar:', struct.unpack_from('<I', s, 4)[0])
           PY
           python3 tools/scan_kernel.py /tmp/kc_a72.img report-after.md > /dev/null
+          echo "=== AFTER ==="; sed -n "1,40p" report-after.md; echo "=== END ==="
           { echo '## After translation'; cat xlate.txt; sed -n '1,40p' report-after.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
