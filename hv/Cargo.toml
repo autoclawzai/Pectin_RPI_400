@@ -1,0 +1,11 @@
+[package]
+name = "pi4-16k-hv"
+version = "0.1.0"
+edition = "2021"
+[profile.release]
+panic = "abort"
+opt-level = 2
+[features]
+pi3 = []
+pi4 = []
+[workspace]
